@@ -5,6 +5,12 @@ from PIL import Image
 import torch
 import torchvision.transforms as transforms
 import os
+from simplified_models import (
+    SimplifiedFakeNewsDetector, 
+    SimpleTextProcessor, 
+    analyze_fake_news, 
+    calculate_feature_importance
+)
 
 # Set page configuration
 st.set_page_config(
@@ -13,6 +19,21 @@ st.set_page_config(
     layout="wide",
     initial_sidebar_state="expanded"
 )
+
+# Initialize models and processors
+@st.cache_resource
+def load_model_and_processor():
+    """Load the model and text processor (cached)"""
+    model = SimplifiedFakeNewsDetector()
+    text_processor = SimpleTextProcessor()
+    
+    # Initialize the model with random weights for demonstration
+    # In a real scenario, you would load trained weights here
+    model.eval()
+    
+    return model, text_processor
+
+model, text_processor = load_model_and_processor()
 
 # Main title
 st.title("🔍 Multimodal Fake News Detection System")
@@ -67,15 +88,23 @@ if st.button("🔍 Analyze for Fake News", type="primary", use_container_width=T
         progress_bar = st.progress(0)
         status_text = st.empty()
         
-        # Simulate analysis process
+        # Real analysis process
         status_text.text("Preprocessing text and image data...")
         progress_bar.progress(25)
         
         status_text.text("Running multimodal analysis...")
         progress_bar.progress(50)
         
+        # Get actual prediction from model
+        fake_probability = analyze_fake_news(text_input, uploaded_file, model, text_processor)
+        
         status_text.text("Calculating confidence scores...")
         progress_bar.progress(75)
+        
+        # Calculate feature importance
+        text_importance, image_importance = calculate_feature_importance(
+            text_input, uploaded_file, model, text_processor
+        )
         
         status_text.text("Generating results...")
         progress_bar.progress(100)
@@ -84,12 +113,11 @@ if st.button("🔍 Analyze for Fake News", type="primary", use_container_width=T
         progress_bar.empty()
         status_text.empty()
         
-        # Display results (mock results for now)
+        # Display results
         col1, col2, col3 = st.columns(3)
         
-        # Generate mock results
-        fake_probability = np.random.uniform(0.1, 0.9)
-        confidence = np.random.uniform(0.7, 0.95)
+        # Calculate confidence based on model output
+        confidence = min(max(fake_probability, 1 - fake_probability) + 0.2, 0.95)
         
         with col1:
             st.metric(
@@ -118,17 +146,15 @@ if st.button("🔍 Analyze for Fake News", type="primary", use_container_width=T
         # Feature importance
         if text_input and uploaded_file is not None:
             st.write("**Multimodal Analysis:**")
-            text_score = np.random.uniform(0.3, 0.8)
-            image_score = np.random.uniform(0.2, 0.7)
             
             col1, col2 = st.columns(2)
             with col1:
                 st.write("Text Features:")
-                st.progress(text_score, f"Text reliability: {text_score:.1%}")
+                st.progress(text_importance, f"Text contribution: {text_importance:.1%}")
             
             with col2:
                 st.write("Image Features:")
-                st.progress(image_score, f"Image authenticity: {image_score:.1%}")
+                st.progress(image_importance, f"Image contribution: {image_importance:.1%}")
         
         elif text_input:
             st.write("**Text-only Analysis:**")
