@@ -11,6 +11,7 @@ from simplified_models import (
     analyze_fake_news, 
     calculate_feature_importance
 )
+from url_processor import URLProcessor
 
 # Set page configuration
 st.set_page_config(
@@ -35,6 +36,14 @@ def load_model_and_processor():
 
 model, text_processor = load_model_and_processor()
 
+# Initialize URL processor
+@st.cache_resource
+def load_url_processor():
+    """Load the URL processor (cached)"""
+    return URLProcessor()
+
+url_processor = load_url_processor()
+
 # Main title
 st.title("🔍 Multimodal Fake News Detection System")
 st.markdown("---")
@@ -48,6 +57,162 @@ model_choice = st.sidebar.selectbox(
 )
 
 st.sidebar.markdown("---")
+
+# URL Input Section
+st.header("🌐 Analyze News from URL")
+url_input = st.text_input(
+    "Enter news article URL:",
+    placeholder="https://example-news-site.com/article",
+    help="Paste a URL to automatically extract and analyze the news content"
+)
+
+if url_input:
+    if st.button("🚀 Extract and Analyze from URL", type="primary"):
+        # Create progress bar for URL processing
+        progress_bar = st.progress(0)
+        status_text = st.empty()
+        
+        # Process URL
+        result = url_processor.process_url(
+            url_input, 
+            progress_callback=lambda progress, message: (
+                progress_bar.progress(progress),
+                status_text.text(message)
+            )
+        )
+        
+        # Clear progress indicators
+        progress_bar.empty()
+        status_text.empty()
+        
+        if result.get('error'):
+            st.error(f"❌ {result['error']}")
+        elif result.get('success'):
+            st.success("✅ Content extracted successfully!")
+            
+            # Display source credibility
+            credibility = result['credibility']
+            col1, col2, col3 = st.columns([1, 1, 2])
+            
+            with col1:
+                st.metric("Source Credibility", f"{credibility['score']:.0%}")
+            with col2:
+                st.metric("Category", credibility['category'])
+            with col3:
+                st.info(credibility['description'])
+            
+            # Display extracted content
+            st.subheader("📄 Extracted Content")
+            if result.get('title'):
+                st.markdown(f"**Title:** {result['title']}")
+            
+            if result.get('authors'):
+                st.markdown(f"**Authors:** {', '.join(result['authors'])}")
+            
+            # Show extracted text and image
+            col1, col2 = st.columns([1, 1])
+            
+            with col1:
+                st.write("**Article Text:**")
+                if result.get('text'):
+                    st.text_area("", value=result['text'][:1000] + "..." if len(result['text']) > 1000 else result['text'], height=200, disabled=True)
+                else:
+                    st.warning("No text content extracted")
+            
+            with col2:
+                st.write("**Extracted Image:**")
+                if result.get('image'):
+                    st.image(result['image'], caption="Main article image", use_column_width=True)
+                else:
+                    st.warning("No images found")
+            
+            # Analyze the extracted content
+            st.markdown("---")
+            st.header("🎯 Analysis Results")
+            
+            # Get prediction from model
+            fake_probability = analyze_fake_news(result.get('text'), result.get('image'), model, text_processor)
+            
+            # Calculate feature importance  
+            text_importance, image_importance = calculate_feature_importance(
+                result.get('text'), result.get('image'), model, text_processor
+            )
+            
+            # Display results
+            col1, col2, col3 = st.columns(3)
+            
+            confidence = min(max(fake_probability, 1 - fake_probability) + 0.2, 0.95)
+            
+            with col1:
+                st.metric(
+                    "Prediction",
+                    "FAKE" if fake_probability > 0.5 else "REAL",
+                    f"{fake_probability:.1%} fake probability"
+                )
+            
+            with col2:
+                st.metric(
+                    "Model Confidence",
+                    f"{confidence:.1%}",
+                    f"Based on {model_choice.split()[0]}"
+                )
+            
+            with col3:
+                st.metric(
+                    "Source + Content",
+                    "Combined Analysis",
+                    f"Credibility: {credibility['score']:.0%}"
+                )
+            
+            # Feature analysis for URL content
+            st.subheader("📊 Detailed Analysis")
+            if result.get('text') and result.get('image'):
+                st.write("**Multimodal Analysis:**")
+                
+                col1, col2 = st.columns(2)
+                with col1:
+                    st.write("Text Features:")
+                    st.progress(text_importance, f"Text contribution: {text_importance:.1%}")
+                
+                with col2:
+                    st.write("Image Features:")
+                    st.progress(image_importance, f"Image contribution: {image_importance:.1%}")
+            
+            elif result.get('text'):
+                st.write("**Text-only Analysis:**")
+                st.progress(fake_probability, f"Text-based fake probability: {fake_probability:.1%}")
+            
+            # Combined risk assessment
+            st.subheader("⚠️ Overall Risk Assessment")
+            
+            # Combine model prediction with source credibility
+            overall_risk = (fake_probability * 0.7) + ((1 - credibility['score']) * 0.3)
+            
+            if overall_risk > 0.7:
+                st.error("🚨 HIGH RISK: Content likely to be unreliable")
+                risk_factors = [
+                    "High fake news probability from content analysis",
+                    "Source credibility concerns" if credibility['score'] < 0.5 else "Content patterns suggest misinformation"
+                ]
+            elif overall_risk > 0.4:
+                st.warning("⚠️ MODERATE RISK: Exercise caution")
+                risk_factors = [
+                    "Some inconsistencies detected in content",
+                    "Mixed reliability indicators"
+                ]
+            else:
+                st.success("✅ LOW RISK: Content appears reliable")
+                risk_factors = [
+                    "Content analysis suggests authenticity",
+                    "Reputable source" if credibility['score'] > 0.7 else "Content patterns suggest reliability"
+                ]
+            
+            for factor in risk_factors:
+                st.write(f"• {factor}")
+
+st.markdown("---")
+st.header("📝 Manual Input Analysis")
+st.markdown("*Alternatively, you can manually enter text and upload images:*")
 
 # Main content
 col1, col2 = st.columns([1, 1])
